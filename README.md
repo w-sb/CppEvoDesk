@@ -1,29 +1,113 @@
 # CppEvoDesk
 
-**Offline C++ coding agent for Windows** · Local GGUF inference · Build and test harness · LoRA training
+**用一个本地模型修改 C++ 工程，在写回之前先看编译结果、测试结果和代码差异。**
 
-CppEvoDesk 把一次代码修改放进可以检查的流程。用户指定目标和验收方式，Agent 在工作副本里修改、编译、运行测试，并将错误反馈给本地模型。确认差异后再写回工程。
+A Windows coding agent that edits a working copy, runs your build and tests, and asks for approval before writing changes back by default.
 
-[训练方法](training/README.md) · [安全边界](SECURITY.md) · [最小测试](tests/test_agent.py)
+`Windows x64`　`CPU · GGUF`　`C++ · MSVC`　`Python`　`LoRA`
 
-## 源码导览
+[执行流程](offline_cpp_agent/task_engine.py) · [本地推理](offline_cpp_agent/local_cpu.py) · [训练方法](training/README.md) · [安全边界](SECURITY.md)
 
-| 入口 | 实现 |
-| --- | --- |
-| [LLM](offline_cpp_agent/local_cpu.py) · [推理进程](runtime/infer.mjs) | 单个本地 GGUF，CPU 推理，结构化输出与模型完整性检查 |
-| [Harness](offline_cpp_agent/task_engine.py) · [工程理解](offline_cpp_agent/project.py) | 工程索引、上下文选择、多文件修改、编译诊断、验收与写回 |
-| [经验](offline_cpp_agent/experience.py) · [版本管理](offline_cpp_agent/coresearch.py) | 本地记录、受限排序表达式、候选验证、手动启用与回退 |
-| [训练](training/train.py) · [目标函数](training/algorithms.py) | LoRA 监督微调、DPO、简化 GRPO、适配器合并 |
+> **下载前请看**　仓库提供源码。只跑基础自检需要 Python。完整运行请自备兼容的 GGUF 模型、推理依赖和工程工具链。依赖就绪后可在断网环境中推理。
 
-## 先做无模型检查
+## 一次修改怎样完成
 
-在仓库根目录用 PowerShell 运行以下命令。需要带标准库的 Python 3.12 至 3.14。
+假设你需要同时调整两个文件中的函数。你指定目标和验收条件，Agent 在工程副本中改代码。若编译失败，下一轮会带上诊断信息。即使编译成功，测试失败也会阻止写回。
+
+### Agent Workflow · 智能体工作流程
+
+```text
+                用户输入自然语言需求
+                         │
+                         ▼
+              ┌─────────────────────┐
+              │    需求理解与规划    │
+              └─────────────────────┘
+                         │
+                         ▼
+              ┌─────────────────────┐
+              │  C++ 工程索引与检索  │
+              └─────────────────────┘
+                         │
+                         ▼
+              ┌─────────────────────┐
+        ┌────▶│   本地 LLM 代码生成  │
+        │     └─────────────────────┘
+        │                │
+        │                ▼
+        │     ┌─────────────────────┐
+        │     │   多文件修改与编译   │
+        │     └─────────────────────┘
+        │                │
+        │                ▼
+        │     ┌─────────────────────┐
+        │     │   自动测试与验收     │
+        │     └─────────────────────┘
+        │                │
+        │         ┌──────┴──────┐
+        │         │             │
+        │        失败           通过
+        │         │             │
+        │         ▼             ▼
+        │    错误定位分析     人工确认
+        │         │             │
+        │    仍有修复轮次       ▼
+        └─────────┘        快照与写回
+                               │
+                               ▼
+                          经验记录
+```
+
+> 自动修复达到最大轮数或遇到环境异常时，Agent 将停止修改，保留原始工程。
+
+### 核心技术架构
+
+| 技术层 | 核心组件 | 主要功能 |
+|:---|:---|:---|
+| 🧠 模型层 | Qwen2.5-Coder-7B | 本地代码生成与需求理解 |
+| 🔍 感知层 | Project Indexing | 工程解析与上下文检索 |
+| ⚙️ 执行层 | Agent Harness | 任务执行与多文件修改 |
+| 🛠️ 验证层 | Build & Test | 自动编译、测试与错误修复 |
+| 💾 记忆层 | Experience Store | 历史经验记录与复用 |
+| 🧬 演进层 | Controlled RSI | 排序策略优化、验证与回退 |
+| 📈 训练层 | LoRA / SFT / DPO / GRPO | 模型微调与偏好优化 |
+
+## 先验证，再接入模型
+
+在仓库根目录打开 PowerShell，使用 Python 3.12 至 3.14 运行下面的命令。这个步骤无需模型、GPU 或 C++ 工程。
 
 ```powershell
 python -B -m unittest discover -s tests -v
 ```
 
-检查模型文件导入、表达式限制、回归拦截和版本切换。公开版的排序检查仅使用合成数值特征。不同分组使用相同规则，不能据此推断在新工程上的成功率。建议先在自己的留出工程上验证，再决定是否启用候选。
+当前版本包含 [4 项基础测试](tests/test_agent.py)。完成时应看到 `Ran 4 tests` 和 `OK`。
+
+| 检查项 | 验证的问题 |
+| --- | --- |
+| 模型导入 | 摘要不匹配时，能否拒绝导入并避免覆盖已有文件？ |
+| 排序规则 | 候选表达式尝试调用函数时，能否拦截？ |
+| 回归检查 | 总分提高却丢掉已通过的检查时，能否拒绝候选？ |
+| 版本管理 | 能否手动启用、回退，并拒绝历史记录被篡改的候选？ |
+
+这 4 项检查不执行真实 7B 推理，也不能衡量新工程的任务成功率。
+
+## 三条源码阅读路线
+
+| 想了解什么 | 从哪里开始 |
+| --- | --- |
+| 模型怎样理解工程？ | [工程索引](offline_cpp_agent/project.py) → [上下文选择](offline_cpp_agent/focus.py) → [CPU 推理进程](runtime/infer.mjs) |
+| 如何控制修改范围？ | [任务执行](offline_cpp_agent/task_engine.py) → [验收](offline_cpp_agent/acceptance.py) → [快照与写回](offline_cpp_agent/workspace.py) |
+| 策略和模型分别怎样改进？ | [候选搜索](offline_cpp_agent/coresearch.py) · [受限表达式](offline_cpp_agent/corecode.py) · [训练目标](training/algorithms.py) |
+
+### 受控自演进能改什么
+
+运行时可以为**文件、上下文和诊断信息的排序**生成新表达式。候选需通过受限语法检查，并在开发、验证、回归与留出组复核后才能手动启用。用户可以回退。此过程不会自动改写任意源码或更新模型权重。
+
+公开版的[排序检查](offline_cpp_agent/corebench.py)使用合成数值特征，各组共享构造规则。建议在自己的独立工程上比较修改前后的表现。
+
+### 如何微调模型
+
+[训练目录](training/README.md)提供独立的 LoRA 训练与合并脚本，支持监督微调、DPO 和简化 GRPO。可以先用随机初始化的小模型[检查参数更新](training/smoke.py)。训练输入为 Transformers 格式的本地基座，合并后还需单独转换为 GGUF 才能用于桌面推理。
 
 ## 在 Windows x64 上运行
 
@@ -52,6 +136,6 @@ npm.cmd ci --prefix runtime --ignore-scripts
 
 ## 公开范围
 
-这里只提供 Agent 源码和独立的训练实现。任务工程、测试模板、训练集、模型输出、日志、检查点、模型权重及安装包均由使用者在本地管理。基座模型及推理库沿用各自的许可条件。此版本未指定开源许可证。
+仓库包含 Agent、推理接口、训练代码和自检。私有任务源码、工程测试模板、数据集、模型输出、权重、检查点和安装包均未随仓库分发。此版本未指定开源许可证，模型和依赖各自遵循其许可。
 
-**English** · Bring a trusted local GGUF and your own project. The public checks use synthetic features and random weights. No task sources, datasets, checkpoints or fine-tuned weights are distributed. See [training](training/README.md) for the separate fine-tuning environment.
+**English** · Bring your own trusted GGUF and C++ project. The standard-library tests check safeguards and rollback. The [training guide](training/README.md) covers a separate environment for LoRA, DPO and simplified GRPO.
