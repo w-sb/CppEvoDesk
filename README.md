@@ -8,7 +8,15 @@ A Windows coding agent that edits a working copy, runs your build and tests, and
 
 [执行流程](offline_cpp_agent/task_engine.py) · [本地推理](offline_cpp_agent/local_cpu.py) · [训练方法](training/README.md) · [安全边界](SECURITY.md)
 
-> **下载前请看**　仓库提供源码。只跑基础自检需要 Python。完整运行请自备兼容的 GGUF 模型、推理依赖和工程工具链。依赖就绪后可在断网环境中推理。
+## 下载与安装
+
+**[⬇ 下载安装器 · Windows x64](https://github.com/w-sb/CppEvoDesk/releases/download/v3.0.1/CppEvoDesk-Setup-x64.exe)**　·　[安装说明与校验值](https://github.com/w-sb/CppEvoDesk/releases/tag/v3.0.1)
+
+只需下载一个 EXE，选择新目录，点击 **安装并启动**。首次安装联网下载约 4.82 GB 应用和微调后的 7B 模型，自动校验并测试推理。下载中断可选同一目录重试。安装后可离线运行，无需训练、配置 API 或安装 Python。
+
+- 需要 Windows x64、.NET Framework 4.8 和至少 6 GiB 可用磁盘空间。安装器未签名，请先核对来源与发布页摘要。
+- 处理自己的工程需要相应编译器、SDK 和依赖。建议打开人工确认。下次可从开始菜单或安装目录的 `Start.cmd` 启动。
+- [Windows installer](https://github.com/w-sb/CppEvoDesk/releases/download/v3.0.1/CppEvoDesk-Setup-x64.exe) · Downloads the app and fine-tuned model on first install. No training or API key needed. Bring your own C++ toolchain.
 
 ## 一次修改怎样完成
 
@@ -72,7 +80,7 @@ A Windows coding agent that edits a working copy, runs your build and tests, and
 | 🧬 演进层 | Controlled RSI | 排序策略优化、验证与回退 |
 | 📈 训练层 | LoRA / SFT / DPO / GRPO | 模型微调与偏好优化 |
 
-## 先验证，再接入模型
+## 源码自检（使用安装器可跳过）
 
 在仓库根目录打开 PowerShell，使用 Python 3.12 至 3.14 运行下面的命令。这个步骤无需模型、GPU 或 C++ 工程。
 
@@ -109,7 +117,7 @@ python -B -m unittest discover -s tests -v
 
 [训练目录](training/README.md)提供独立的 LoRA 训练与合并脚本，支持监督微调、DPO 和简化 GRPO。可以先用随机初始化的小模型[检查参数更新](training/smoke.py)。训练输入为 Transformers 格式的本地基座，合并后还需单独转换为 GGUF 才能用于桌面推理。
 
-## 在 Windows x64 上运行
+## 从源码运行（使用安装器可跳过）
 
 建议使用带 Tk 的 Python 3.14、Node.js 24 x64、VS 2022 C++ 工具和 Windows SDK。首次安装需能访问依赖源或准备好本地缓存。推理时自备兼容的 Qwen2.5-Coder-7B-Instruct GGUF 文件，并核对来源与摘要。
 
@@ -136,6 +144,6 @@ npm.cmd ci --prefix runtime --ignore-scripts
 
 ## 公开范围
 
-仓库包含 Agent、推理接口、训练代码和自检。私有任务源码、工程测试模板、数据集、模型输出、权重、检查点和安装包均未随仓库分发。此版本未指定开源许可证，模型和依赖各自遵循其许可。
+源码仓库包含 Agent、推理接口、训练代码和自检。安装器及微调、合并并量化后的单一 GGUF 模型通过 GitHub Releases 分发。私有任务源码、工程测试模板、训练集、模型输出和训练检查点未公开。项目源码未指定开源许可证，模型和依赖各自遵循其许可。
 
-**English** · Bring your own trusted GGUF and C++ project. The standard-library tests check safeguards and rollback. The [training guide](training/README.md) covers a separate environment for LoRA, DPO and simplified GRPO.
+**English** · The installer includes a model. For a source checkout, supply a trusted GGUF and your own C++ project. The standard-library tests check safeguards and rollback. The [training guide](training/README.md) covers a separate environment for LoRA, DPO and simplified GRPO.
